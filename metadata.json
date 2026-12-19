@@ -1,0 +1,6 @@
+{
+  "name": "Glyph Glass",
+  "description": "Translucent Nothing Phone icon pack with universal dynamic icon generation for every installed app, custom frosted glass studio, home screen shortcut pinning, and full pack export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

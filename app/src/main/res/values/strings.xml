@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Glyph Glass</string>
+    <string name="brand_wordmark">GLYPH GLASS</string>
+    <string name="cd_generated_icon">آیکون شفاف</string>
+    <string name="cd_wallpaper_preview">پیش‌زمینه پیش‌نمایش</string>
+    <string name="cd_close">بستن</string>
+</resources>

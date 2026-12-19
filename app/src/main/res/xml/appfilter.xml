@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Pure Translucent Masking: makes ALL installed app icons semi-transparent
+         WITHOUT altering their original shape, scale, or logo. -->
+    <iconmask img1="mask_translucent_alpha" />
+    <iconupon img1="mask_translucent_upon" />
+    <scale factor="1.0" />
+</resources>
