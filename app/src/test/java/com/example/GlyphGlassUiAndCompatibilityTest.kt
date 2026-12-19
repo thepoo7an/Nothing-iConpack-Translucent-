@@ -50,11 +50,15 @@ class GlyphGlassUiAndCompatibilityTest {
         assertNotEquals(0, context.resources.getIdentifier("appfilter", "xml", context.packageName))
         assertNotEquals(0, context.resources.getIdentifier("drawable", "xml", context.packageName))
         assertNotEquals(0, context.resources.getIdentifier("theme_resources", "xml", context.packageName))
+        val assetAppFilter = context.assets.open("appfilter.xml").bufferedReader().use { it.readText() }
+        assertTrue("assets/appfilter.xml must define iconmask", assetAppFilter.contains("mask_translucent_alpha"))
 
         val nothingThemeIntent = Intent("com.nothing.launcher.THEME").setPackage(context.packageName)
         assertTrue(pm.queryIntentActivities(nothingThemeIntent, 0).isNotEmpty())
 
-        // Verify real PNG masks decode cleanly and alpha mask is actually translucent (~68%)
+        // Verify real PNG masks decode cleanly:
+        // Standard ADW/Nova/Lawnchair launchers composite <iconmask> with PorterDuff.Mode.DST_OUT,
+        // so alpha=92 (~36% erased) leaves ~163/255 (~64% translucent opacity).
         val alphaMaskId = context.resources.getIdentifier("mask_translucent_alpha", "drawable", context.packageName)
         val uponMaskId = context.resources.getIdentifier("mask_translucent_upon", "drawable", context.packageName)
         assertNotEquals(0, alphaMaskId)
@@ -65,9 +69,9 @@ class GlyphGlassUiAndCompatibilityTest {
         assertNotNull("mask_translucent_alpha must be a valid PNG", alphaBmp)
         assertNotNull("mask_translucent_upon must be a valid PNG", uponBmp)
         val maskAlpha = Color.alpha(alphaBmp.getPixel(128, 128))
-        assertTrue("Mask alpha should be translucent ~64% (got $maskAlpha)", maskAlpha in 140..185)
+        assertTrue("DST_OUT mask alpha should erase ~36% leaving ~64% visible (got $maskAlpha)", maskAlpha in 80..105)
         // Corner of radial upon sheen must be completely transparent so it never draws a square box
-        assertTrue("Upon sheen corner must be transparent", Color.alpha(uponBmp.getPixel(2, 2)) < 8)
+        assertTrue("Upon sheen corner must be transparent", Color.alpha(uponBmp.getPixel(2, 2)) == 0)
     }
 
     @Test
@@ -112,5 +116,24 @@ class GlyphGlassUiAndCompatibilityTest {
         composeTestRule.onNodeWithTag("apply_pack_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("preview_all_apps_button").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
+    }
+
+    @Test
+    fun `HomeLauncherActivity resolves CATEGORY_HOME and launches safely`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val homeIntent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_HOME)
+            .addCategory(Intent.CATEGORY_DEFAULT)
+            .setPackage(context.packageName)
+        val matches = context.packageManager.queryIntentActivities(homeIntent, 0)
+        assertTrue("HomeLauncherActivity must handle CATEGORY_HOME", matches.isNotEmpty())
+        assertEquals(HomeLauncherActivity::class.java.name, matches.first().activityInfo.name)
+
+        val scenario = androidx.test.core.app.ActivityScenario.launch(HomeLauncherActivity::class.java)
+        scenario.use { s ->
+            s.onActivity { activity ->
+                assertNotNull(activity)
+            }
+        }
     }
 }

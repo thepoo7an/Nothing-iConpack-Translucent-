@@ -1,12 +1,15 @@
 package com.example
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -134,10 +137,29 @@ private fun NothingStyleIconPackScreen() {
     var apps by remember { mutableStateOf<List<SimpleAppInfo>>(emptyList()) }
     var launchers by remember { mutableStateOf<List<CompatibleLauncher>>(emptyList()) }
     var showAllAppsSheet by remember { mutableStateOf(false) }
+    var isDefaultHome by remember { mutableStateOf(catalog.isDefaultHome()) }
+
+    val roleLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        val nowHome = catalog.isDefaultHome()
+        isDefaultHome = nowHome
+        if (nowHome) {
+            context.startActivity(
+                Intent(context, HomeLauncherActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            )
+        } else {
+            scope.launch {
+                snackbarHostState.showSnackbar("برای فعال‌سازی خودکار، گزینه Glyph Glass را به‌عنوان برنامهٔ صفحه اصلی انتخاب کنید")
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         apps = catalog.loadInstalledApps()
         launchers = catalog.detectLaunchers()
+        isDefaultHome = catalog.isDefaultHome()
     }
 
     val installedLaunchers = remember(launchers) { launchers.filter { it.isInstalled } }
@@ -313,34 +335,38 @@ private fun NothingStyleIconPackScreen() {
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Text(
-                            text = "نحوه اعمال روی گوشی ناتینگ",
+                            text = if (isDefaultHome) "صفحه اصلی شفاف فعال است" else "تبدیل خودکار همه آیکون‌ها به شیشه‌ای شفاف",
                             style = MaterialTheme.typography.titleMedium,
                             color = FrostWhite
                         )
-                        ApplyStepRow("۱", "فضای خالی صفحه اصلی را لمس طولانی کنید")
-                        ApplyStepRow("۲", "وارد بخش Customisation > Icon pack شوید")
-                        ApplyStepRow("۳", "آیکون پک Glyph Glass را انتخاب کنید")
+                        ApplyStepRow("۱", "دکمهٔ پایین را بزنید و Glyph Glass را به‌عنوان برنامهٔ صفحه اصلی (Home app) انتخاب کنید.")
+                        ApplyStepRow("۲", "تمام آیکون‌های صفحه اصلی و برنامه‌های جدید، خودکار و بدون تغییر شکل روی تصویر زمینهٔ واقعی گوشی شفاف می‌شوند.")
+                        ApplyStepRow("۳", "اگر ترجیح می‌دهید از Nova، Lawnchair، Smart یا Niagara استفاده کنید، پک Glyph Glass در آنها هم فعال است.")
 
                         Text(
-                            text = "این پک بدون تغییر شکل یا لوگوی برنامه‌ها، فقط افکت شیشه‌ای شفاف و بدون رنگ (Colorless Translucent Glass) را روی همه برنامه‌ها اعمال می‌کند.",
+                            text = "به دلیل محدودیت امنیتی اندروید، هیچ اپی نمی‌تواند آیکون‌های داخل لانچر دیگری (مثل Nothing Launcher) را مستقیم دستکاری کند؛ فعال‌سازی صفحه اصلی Glyph Glass این کار را خودکار انجام می‌دهد.",
                             style = MaterialTheme.typography.bodySmall,
                             color = SilverMuted
                         )
                     }
 
-                    // Primary Apply Action
+                    // Primary Action: Activate or open the Automatic Translucent Home Screen
                     Button(
                         onClick = {
-                            val nothingOrFirst = installedLaunchers.firstOrNull { it.id == "nothing" }
-                                ?: installedLaunchers.firstOrNull()
-                            val ok = if (nothingOrFirst != null) {
-                                catalog.applyToLauncher(nothingOrFirst)
+                            if (isDefaultHome) {
+                                context.startActivity(
+                                    Intent(context, HomeLauncherActivity::class.java)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                                )
                             } else {
-                                catalog.openHomeSettings()
-                            }
-                            if (!ok) {
-                                scope.launch {
-                                    snackbarHostState.showSnackbar("از تنظیمات لانچر گوشی گزینه Glyph Glass را انتخاب کنید")
+                                val launched = runCatching {
+                                    roleLauncher.launch(catalog.createDefaultHomeIntent())
+                                    true
+                                }.getOrDefault(false)
+                                if (!launched && !catalog.openHomeSettings()) {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("از تنظیمات گوشی → Default apps → Home app، گزینه Glyph Glass را انتخاب کنید")
+                                    }
                                 }
                             }
                         },
@@ -355,16 +381,16 @@ private fun NothingStyleIconPackScreen() {
                             .testTag("apply_pack_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Settings,
+                            imageVector = if (isDefaultHome) Icons.Outlined.Home else Icons.Outlined.Settings,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = if (installedLaunchers.isNotEmpty()) {
-                                "اعمال در ${installedLaunchers.first().name}"
+                            text = if (isDefaultHome) {
+                                "ورود به صفحه اصلی شفاف"
                             } else {
-                                "باز کردن تنظیمات لانچر"
+                                "فعال‌سازی خودکار صفحه اصلی شفاف"
                             },
                             style = MaterialTheme.typography.labelLarge
                         )

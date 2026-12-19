@@ -135,4 +135,96 @@ class AppCatalogRepository(private val context: Context) {
             ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
         }.getOrDefault(false)
     }
+
+    fun isDefaultHome(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = context.getSystemService(android.app.role.RoleManager::class.java)
+            if (roleManager != null && roleManager.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME)) {
+                return roleManager.isRoleHeld(android.app.role.RoleManager.ROLE_HOME)
+            }
+        }
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.resolveActivity(homeIntent, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        }
+        return resolved?.activityInfo?.packageName == context.packageName
+    }
+
+    fun createDefaultHomeIntent(): Intent {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = context.getSystemService(android.app.role.RoleManager::class.java)
+            if (roleManager != null &&
+                roleManager.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME) &&
+                !roleManager.isRoleHeld(android.app.role.RoleManager.ROLE_HOME)
+            ) {
+                return roleManager.createRequestRoleIntent(android.app.role.RoleManager.ROLE_HOME)
+            }
+        }
+        return Intent(Settings.ACTION_HOME_SETTINGS)
+    }
+
+    fun launchApp(app: SimpleAppInfo): Boolean = runCatching {
+        val intent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            component = ComponentName(app.packageName, app.activityName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        }
+        context.startActivity(intent)
+        true
+    }.getOrElse {
+        runCatching {
+            val fallback = pm.getLaunchIntentForPackage(app.packageName) ?: return false
+            fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(fallback)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun openAppInfo(packageName: String): Boolean = runCatching {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = android.net.Uri.fromParts("package", packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
+
+    fun openClockApp(): Boolean = runCatching {
+        val intent = Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
+
+    fun pickDockApps(apps: List<SimpleAppInfo>): List<SimpleAppInfo> {
+        if (apps.isEmpty()) return emptyList()
+        val keywords = listOf(
+            listOf("dialer", "phone", "telecom"),
+            listOf("messaging", "mms", "sms", "message"),
+            listOf("camera"),
+            listOf("chrome", "browser", "firefox", "edge")
+        )
+        val picked = mutableListOf<SimpleAppInfo>()
+        for (group in keywords) {
+            val match = apps.firstOrNull { app ->
+                app !in picked && group.any { kw ->
+                    app.packageName.lowercase().contains(kw) || app.label.lowercase().contains(kw)
+                }
+            }
+            if (match != null) picked.add(match)
+        }
+        if (picked.size < 4) {
+            for (app in apps) {
+                if (app !in picked) {
+                    picked.add(app)
+                    if (picked.size == 4) break
+                }
+            }
+        }
+        return picked
+    }
 }

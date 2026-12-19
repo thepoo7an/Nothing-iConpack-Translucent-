@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Theme version="1">
+    <Label value="Glyph Glass" />
+    <Wallpaper image="img_wallpaper_circuit_1797685022602" />
+    <LockScreenWallpaper image="img_wallpaper_circuit_1797685022602" />
+    <ThemePreviewWork image="img_wallpaper_circuit_1797685022602" />
+    <Icons>
+        <IconMask image1="mask_translucent_alpha" />
+        <IconUpon image1="mask_translucent_upon" />
+        <Scale factor="1.0" />
+    </Icons>
+</Theme>
