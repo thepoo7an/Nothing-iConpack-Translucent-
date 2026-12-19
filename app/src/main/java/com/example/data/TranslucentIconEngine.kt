@@ -114,7 +114,7 @@ class TranslucentIconEngine(private val context: Context) {
     }
 
     companion object {
-        // Matches mask_translucent_alpha.png (0.64 alpha) for authentic glassy translucency
+        // Matches mask_translucent_alpha.png DST_OUT math (alpha=92 erased -> ~0.64 opacity remaining)
         const val DEFAULT_TRANSLUCENT_OPACITY = 0.64f
     }
 }

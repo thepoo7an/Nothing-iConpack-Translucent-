@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Pure Translucent Masking:
+         Standard ADW/Nova/Lawnchair launchers apply <iconmask> using PorterDuff.Mode.DST_OUT.
+         mask_translucent_alpha.png uses alpha=92 (~36% erased), leaving ~64% translucent opacity
+         WITHOUT altering any app icon's original shape, scale, or logo. -->
+    <iconmask img1="mask_translucent_alpha" />
+    <iconupon img1="mask_translucent_upon" />
+    <scale factor="1.0" />
+</resources>
