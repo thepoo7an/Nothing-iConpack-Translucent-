@@ -28,12 +28,34 @@ jobs:
 
       - name: Locate Android SDK & install Android 17 (API 37.0)
         run: |
+          set -e
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_DIR" ]; then
+            for CANDIDATE in "$HOME/Android/Sdk" "/opt/android/sdk"; do
+              if [ -d "$CANDIDATE" ]; then
+                SDK_DIR="$CANDIDATE"
+                break
+              fi
+            done
+          fi
+          if [ ! -d "$SDK_DIR" ]; then
+            echo "ERROR: Android SDK directory not found."
+            exit 1
+          fi
+
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
           echo "Using Android SDK at: $SDK_DIR"
 
-          SDKMANAGER="$(command -v sdkmanager || find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -n 1)"
+          find_sdkmanager() {
+            if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+              echo "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+            else
+              command -v sdkmanager || find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -n 1
+            fi
+          }
+
+          SDKMANAGER="$(find_sdkmanager)"
           if [ -z "$SDKMANAGER" ]; then
             echo "ERROR: sdkmanager not found under $SDK_DIR"
             exit 1
@@ -41,10 +63,15 @@ jobs:
           echo "Using sdkmanager: $SDKMANAGER"
 
           mkdir -p "$SDK_DIR/licenses"
-          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
+
+          # Update cmdline-tools so older runner images can discover Android 17 (API 37.0)
+          "$SDKMANAGER" --sdk_root="$SDK_DIR" --install "cmdline-tools;latest" || true
+          SDKMANAGER="$(find_sdkmanager)"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
 
           # Android 17 (API 37) uses exact package IDs: platforms;android-37.0 & build-tools;37.0.0
-          "$SDKMANAGER" --install \
+          "$SDKMANAGER" --sdk_root="$SDK_DIR" --install \
             "platform-tools" \
             "platforms;android-36" \
             "platforms;android-37.0" \
@@ -56,10 +83,18 @@ jobs:
               break
             fi
             echo "Android 37.0 not yet present; trying sdkmanager --channel=$CH..."
-            "$SDKMANAGER" --channel="$CH" --install \
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" --channel="$CH" --install \
               "platforms;android-37.0" \
               "build-tools;37.0.0" || true
           done
+
+          # Compatibility symlink for AGP/Gradle lookups expecting 'android-37' instead of 'android-37.0'
+          if [ -d "$SDK_DIR/platforms/android-37.0" ] && [ ! -e "$SDK_DIR/platforms/android-37" ]; then
+            ln -s android-37.0 "$SDK_DIR/platforms/android-37" || sudo ln -s android-37.0 "$SDK_DIR/platforms/android-37" || true
+          fi
+
+          # Explicitly point Gradle in this CI workspace to the runner SDK
+          printf 'sdk.dir=%s\n' "$SDK_DIR" > "$GITHUB_WORKSPACE/local.properties"
 
           echo "Installed platforms:"
           ls -la "$SDK_DIR/platforms" || true
@@ -67,8 +102,13 @@ jobs:
           ls -la "$SDK_DIR/build-tools" || true
 
           if [ ! -d "$SDK_DIR/platforms/android-37.0" ]; then
-            echo "ERROR: platforms;android-37.0 is still missing in $SDK_DIR/platforms"
-            "$SDKMANAGER" --channel=3 --list | grep -E "android-37|build-tools;37" || true
+            echo "ERROR: platforms;android-37.0 is missing in $SDK_DIR/platforms"
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" --channel=3 --list | grep -E "android-37|build-tools;37" || true
+            exit 1
+          fi
+
+          if [ ! -d "$SDK_DIR/build-tools/37.0.0" ]; then
+            echo "ERROR: build-tools;37.0.0 is missing in $SDK_DIR/build-tools"
             exit 1
           fi
 
@@ -96,8 +136,18 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x gradlew
 
+      - name: Print environment info
+        run: |
+          java -version
+          ./gradlew --version --no-daemon
+
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        run: ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace --console=plain
+
+      - name: Verify Debug APK exists
+        run: |
+          ls -lh app/build/outputs/apk/debug/
+          test -s app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
@@ -130,7 +180,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > my-upload-key.jks
-          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+          ./gradlew :app:assembleRelease --no-daemon --no-configuration-cache --stacktrace
 
       - name: Upload Release APK artifact
         if: steps.release_signing.outputs.enabled == 'true'
@@ -141,9 +191,9 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Clean up temporary release keystore
+      - name: Clean up temporary files
         if: always()
-        run: rm -f my-upload-key.jks
+        run: rm -f my-upload-key.jks local.properties
 
       - name: Publish GitHub Release (on v* tags)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -173,6 +223,7 @@ jobs:
 
       - name: Set up Android SDK for tests
         run: |
+          set -e
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
@@ -181,14 +232,20 @@ jobs:
             echo "ERROR: sdkmanager not found under $SDK_DIR"
             exit 1
           fi
-          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "platforms;android-37.0" "build-tools;37.0.0" || true
+          yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" --sdk_root="$SDK_DIR" --install "cmdline-tools;latest" || true
+          SDKMANAGER="$(command -v sdkmanager || find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -n 1)"
+          "$SDKMANAGER" --sdk_root="$SDK_DIR" --install "platform-tools" "platforms;android-36" "platforms;android-37.0" "build-tools;37.0.0" || true
           for CH in 1 2 3; do
             if [ -d "$SDK_DIR/platforms/android-37.0" ] && [ -d "$SDK_DIR/build-tools/37.0.0" ]; then
               break
             fi
-            "$SDKMANAGER" --channel="$CH" --install "platforms;android-37.0" "build-tools;37.0.0" || true
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" --channel="$CH" --install "platforms;android-37.0" "build-tools;37.0.0" || true
           done
+          if [ -d "$SDK_DIR/platforms/android-37.0" ] && [ ! -e "$SDK_DIR/platforms/android-37" ]; then
+            ln -s android-37.0 "$SDK_DIR/platforms/android-37" || sudo ln -s android-37.0 "$SDK_DIR/platforms/android-37" || true
+          fi
+          printf 'sdk.dir=%s\n' "$SDK_DIR" > "$GITHUB_WORKSPACE/local.properties"
 
       - name: Set up Gradle with caching
         uses: gradle/actions/setup-gradle@v4
@@ -197,4 +254,8 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit & Robolectric tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --no-configuration-cache --stacktrace
+
+      - name: Clean up temporary local.properties
+        if: always()
+        run: rm -f local.properties
